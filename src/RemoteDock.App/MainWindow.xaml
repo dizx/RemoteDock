@@ -186,7 +186,7 @@
     </Popup>
     <Grid x:Name="Workspace" Grid.Row="2" SizeChanged="Workspace_SizeChanged">
       <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="240" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-      <Border x:Name="SidebarRail" Background="{StaticResource Surface}" Visibility="Collapsed" MouseEnter="RevealSidebar" MouseLeave="Sidebar_MouseLeave">
+      <Border x:Name="SidebarRail" Background="{StaticResource Surface}" Visibility="Collapsed" MouseEnter="SidebarRail_MouseEnter" MouseLeave="Sidebar_MouseLeave">
         <Button x:Name="SidebarRevealButton" Content="Connections" Padding="4,1" FontSize="11" Margin="0" Click="RevealSidebar"
                 GotKeyboardFocus="RevealSidebar" ToolTip="Show connections">
           <Button.LayoutTransform><RotateTransform Angle="-90" /></Button.LayoutTransform>

@@ -173,9 +173,15 @@ internal static class Program
                     await Task.Delay(100);
                     var rail = revealButton.PointToScreen(new Point(revealButton.ActualWidth / 2, revealButton.ActualHeight / 2));
                     System.Windows.Forms.Cursor.Position = new((int)rail.X, (int)rail.Y);
-                    await Task.Delay(200);
+                    await Task.Delay(100);
+                    Require(!sidebarPopup.IsOpen, "Passing over Connections opened the sidebar immediately.");
+                    System.Windows.Forms.Cursor.Position = new((int)outside.X, (int)outside.Y);
+                    await Task.Delay(450);
+                    Require(!sidebarPopup.IsOpen, "Leaving Connections did not cancel the pending reveal.");
+                    System.Windows.Forms.Cursor.Position = new((int)rail.X, (int)rail.Y);
+                    await Task.Delay(550);
                     Require(sidebarPopup.IsOpen && sidebar.IsVisible && PresentationSource.FromVisual(sidebar) is not null,
-                        $"Saved auto-hide sidebar failed to open visibly on attempt {attempt + 1}: open={sidebarPopup.IsOpen}, visible={sidebar.IsVisible}.");
+                        $"Saved auto-hide sidebar failed to open visibly on attempt {attempt + 1}: open={sidebarPopup.IsOpen}, visible={sidebar.IsVisible}, railHovered={revealButton.IsMouseOver}, active={window.IsActive}, rail={rail}, cursor={System.Windows.Forms.Cursor.Position}.");
                     MouseEvent(0x0002, 0, 0, 0, UIntPtr.Zero);
                     MouseEvent(0x0004, 0, 0, 0, UIntPtr.Zero);
                     await Task.Delay(200);

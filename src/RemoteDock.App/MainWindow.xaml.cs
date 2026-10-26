@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private bool _closing;
     private ConnectionCatalog _catalog = new();
     private readonly DispatcherTimer _sidebarHideTimer = new() { Interval = TimeSpan.FromMilliseconds(650) };
+    private readonly DispatcherTimer _sidebarShowTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private bool _storeReadable = true;
     private bool _focusMode;
     private bool _fullScreen;
@@ -47,6 +48,7 @@ public partial class MainWindow : Window
         DpiChanged += (_, _) => ScheduleFocusCaptionLayout();
         AddVmMenuItems(ConnectionsList.ContextMenu, () => SelectedEntry as ConnectionProfile, 2);
         _sidebarHideTimer.Tick += HideSidebarAfterDelay;
+        _sidebarShowTimer.Tick += ShowSidebarAfterDelay;
         try { _catalog = _store.LoadCatalog(); }
         catch (Exception ex)
         {
@@ -645,6 +647,7 @@ public partial class MainWindow : Window
 
     private void UpdateSidebarLayout()
     {
+        _sidebarShowTimer.Stop();
         SidebarPopup.IsOpen = false;
         if (_catalog.AutoHideConnections)
         {
@@ -667,14 +670,31 @@ public partial class MainWindow : Window
 
     private void RevealSidebar(object sender, RoutedEventArgs e)
     {
+        _sidebarShowTimer.Stop();
         if (!_catalog.AutoHideConnections || _focusMode || _fullScreen) return;
         _sidebarHideTimer.Stop();
         Sidebar.Height = Math.Max(200, Workspace.ActualHeight);
         SidebarPopup.IsOpen = true;
     }
 
+    private void SidebarRail_MouseEnter(object sender, MouseEventArgs e)
+    {
+        _sidebarHideTimer.Stop();
+        if (SidebarPopup.IsOpen) return;
+        _sidebarShowTimer.Stop();
+        _sidebarShowTimer.Start();
+    }
+    private void ShowSidebarAfterDelay(object? sender, EventArgs e)
+    {
+        _sidebarShowTimer.Stop();
+        if (!_closing && SidebarRail.IsMouseOver) RevealSidebar(SidebarRail, new RoutedEventArgs());
+    }
     private void Sidebar_MouseEnter(object sender, MouseEventArgs e) => _sidebarHideTimer.Stop();
-    private void Sidebar_MouseLeave(object sender, MouseEventArgs e) => ScheduleSidebarHide();
+    private void Sidebar_MouseLeave(object sender, MouseEventArgs e)
+    {
+        _sidebarShowTimer.Stop();
+        ScheduleSidebarHide();
+    }
     private void Sidebar_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => ScheduleSidebarHide();
     private void ConnectionsMenu_Closed(object sender, RoutedEventArgs e) => ScheduleSidebarHide();
     private void ScheduleSidebarHide() { if (SidebarPopup.IsOpen) { _sidebarHideTimer.Stop(); _sidebarHideTimer.Start(); } }
@@ -692,6 +712,7 @@ public partial class MainWindow : Window
     }
     private void Window_Deactivated(object? sender, EventArgs e)
     {
+        _sidebarShowTimer.Stop();
         SidebarPopup.IsOpen = false;
         FullscreenFocusPopup.IsOpen = false;
     }
@@ -802,5 +823,6 @@ public partial class MainWindow : Window
         SidebarPopup.IsOpen = false;
         _sidebarHideTimer.Stop();
         foreach (var session in SessionSurface.Children.OfType<SessionView>().ToArray()) CloseSession(session);
+        _sidebarShowTimer.Stop();
     }
 }
