@@ -31,12 +31,17 @@ internal sealed class HyperVSessionActions
         return true;
     }
 
-    internal async Task PrepareDisconnectAsync(ConnectionProfile profile, Func<string, string, bool> confirm, Action<string>? report = null)
+    internal async Task<bool> PrepareDisconnectAsync(ConnectionProfile profile, Func<string, string, bool?> confirm, Action<string>? report = null)
     {
-        if (profile.Kind != ConnectionKind.HyperV) return;
+        if (profile.Kind != ConnectionKind.HyperV) return true;
         var vm = await GetAsync(profile);
-        if (vm.CanSave && confirm($"Save the state of '{vm.Name}' before disconnecting?\n\nYes saves its memory and pauses work until you resume it. No disconnects and leaves the VM as it is.", "Save virtual machine state"))
-            await ChangeWithProgressAsync(profile, HyperVAction.Save, "Saving state", report);
+        if (vm.CanSave)
+        {
+            bool? save = confirm($"Save the state of '{vm.Name}' before disconnecting?\n\nYes saves its memory and pauses work until you resume it. No disconnects and leaves the VM as it is.", "Save virtual machine state");
+            if (save is null) return false;
+            if (save.Value) await ChangeWithProgressAsync(profile, HyperVAction.Save, "Saving state", report);
+        }
+        return true;
     }
 
     internal async Task ChangeWithProgressAsync(ConnectionProfile profile, HyperVAction action, string description, Action<string>? report)

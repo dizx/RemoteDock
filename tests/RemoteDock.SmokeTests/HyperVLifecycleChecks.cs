@@ -47,6 +47,7 @@ internal static class HyperVLifecycleChecks
             Require(message.Contains(vm.Name), "Prompt did not use the current VM name.");
             return answer;
         }
+        bool? ConfirmDisconnect(string message, string heading) => Confirm(message, heading);
 
         Require(!await actions.PrepareConnectAsync(profile, Confirm) && changes == 0 && title.StartsWith("Start"),
             "Declining Start did not cancel connection without changing the VM.");
@@ -70,14 +71,16 @@ internal static class HyperVLifecycleChecks
             "Running VM was prompted or started again.");
 
         answer = false;
-        await actions.PrepareDisconnectAsync(profile, Confirm);
+        Require(!await actions.PrepareDisconnectAsync(profile, (_, _) => null) && changes == beforeChanges,
+            "Dismissing Save did not cancel disconnect without changing the VM.");
+        Require(await actions.PrepareDisconnectAsync(profile, ConfirmDisconnect), "Declining Save blocked disconnect.");
         Require(changes == beforeChanges, "Declining Save changed the VM.");
         answer = true;
         pending = new();
-        var disconnecting = actions.PrepareDisconnectAsync(profile, Confirm);
+        var disconnecting = actions.PrepareDisconnectAsync(profile, ConfirmDisconnect);
         Require(!disconnecting.IsCompleted && action == HyperVAction.Save, "Disconnect did not wait for saving.");
         pending.SetResult();
-        await disconnecting;
+        Require(await disconnecting, "Saving successfully blocked disconnect.");
         pending = null;
 
         beforePrompts = prompts;
@@ -85,21 +88,21 @@ internal static class HyperVLifecycleChecks
         foreach (ushort state in new ushort[] { 3, 6, 32769, 32773 })
         {
             vm = vm with { State = state };
-            await actions.PrepareDisconnectAsync(profile, Confirm);
+            Require(await actions.PrepareDisconnectAsync(profile, ConfirmDisconnect), "Inactive VM blocked disconnect.");
         }
         Require(prompts == beforePrompts && changes == beforeChanges, "Off, saved or saving VM was asked to save again.");
 
         int beforeReads = reads;
         var rdp = profile with { Kind = ConnectionKind.Rdp };
         Require(await actions.PrepareConnectAsync(rdp, Confirm), "RDP connection was blocked.");
-        await actions.PrepareDisconnectAsync(rdp, Confirm);
+        Require(await actions.PrepareDisconnectAsync(rdp, ConfirmDisconnect), "RDP disconnect was blocked.");
         Require(reads == beforeReads && prompts == beforePrompts, "RDP invoked Hyper-V management.");
 
         failure = new InvalidOperationException("Simulated host job failure");
         vm = vm with { State = 3 };
         await RequireFailure(() => actions.PrepareConnectAsync(profile, Confirm));
         vm = vm with { State = 2 };
-        await RequireFailure(() => actions.PrepareDisconnectAsync(profile, Confirm));
+        await RequireFailure(() => actions.PrepareDisconnectAsync(profile, ConfirmDisconnect));
         failure = null;
 
         var unavailable = new HyperVSessionActions { GetAsync = _ => Task.FromException<HyperVVirtualMachine>(new UnauthorizedAccessException()) };
@@ -122,6 +125,18 @@ internal static class HyperVLifecycleChecks
         {
             window.Show();
             await Task.Delay(100);
+            foreach (bool dismiss in new[] { true, false })
+            {
+                _ = window.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    var dialog = Application.Current.Windows.OfType<MessageDialog>().Single();
+                    if (dismiss) dialog.Close();
+                    else ((Button)dialog.FindName("DismissButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }), DispatcherPriority.Background);
+                var result = MessageDialog.ShowMessage(window, "Save before disconnecting?", "Confirm", MessageBoxButton.YesNo);
+                Require(result == (dismiss ? MessageBoxResult.Cancel : MessageBoxResult.No),
+                    "Dialog dismissal was not distinct from an explicit No.");
+            }
             var tree = (TreeView)window.FindName("ConnectionsList");
             var item = tree.Items.Cast<TreeViewItem>().Single(i => ((ConnectionProfile)i.Tag).Id == profile.Id);
             item.IsSelected = true;

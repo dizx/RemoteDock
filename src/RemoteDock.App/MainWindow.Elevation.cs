@@ -68,8 +68,9 @@ public partial class MainWindow
                 var closing = AddSession(retry.Profile, "", deferConnect: true);
                 try
                 {
-                    await VmActions.PrepareDisconnectAsync(retry.Profile, ConfirmVmAction, closing.ReportOperation);
-                    CloseSession(closing);
+                    if (await VmActions.PrepareDisconnectAsync(retry.Profile, PromptVmAction, closing.ReportOperation))
+                        CloseSession(closing);
+                    else closing.FinishOperation();
                 }
                 catch (Exception ex) { closing.FinishOperation($"Could not save or check VM state: {ex.Message}"); }
                 break;

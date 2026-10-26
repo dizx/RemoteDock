@@ -14,10 +14,13 @@ public partial class MainWindow
     internal HyperVSessionActions VmActions { get; set; } = new();
 
     private bool ConfirmVmAction(string message, string title)
+        => PromptVmAction(message, title) == true;
+
+    private bool? PromptVmAction(string message, string title)
     {
-        bool confirmed = MessageDialog.ShowMessage(this, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
-        if (confirmed) SetStatusText($"{title}…");
-        return confirmed;
+        var result = MessageDialog.ShowMessage(this, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (result == MessageBoxResult.Yes) SetStatusText($"{title}…");
+        return result switch { MessageBoxResult.Yes => true, MessageBoxResult.No => false, _ => null };
     }
 
     private bool TryBeginVmOperation(ConnectionProfile profile)
@@ -56,8 +59,7 @@ public partial class MainWindow
         if (!session.ConnectsToHost) return true;
         try
         {
-            await VmActions.PrepareDisconnectAsync(session.Profile, ConfirmVmAction, session.ReportOperation);
-            return true;
+            return await VmActions.PrepareDisconnectAsync(session.Profile, PromptVmAction, session.ReportOperation);
         }
         catch (Exception ex) when (!_closeRequested && HyperVHost.ShouldOfferElevation(session.Profile, ex))
         {

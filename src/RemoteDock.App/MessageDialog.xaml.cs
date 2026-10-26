@@ -14,7 +14,7 @@ public partial class MessageDialog : Window
         Title = Heading.Text = title;
         MessageText.Text = message;
         bool confirmation = buttons == MessageBoxButton.YesNo;
-        _result = confirmation ? MessageBoxResult.No : MessageBoxResult.OK;
+        _result = confirmation ? MessageBoxResult.Cancel : MessageBoxResult.OK;
         DismissButton.Content = confirmation ? "No" : "Close";
         DismissButton.IsDefault = !confirmation;
         ConfirmButton.Visibility = confirmation ? Visibility.Visible : Visibility.Collapsed;
@@ -31,7 +31,11 @@ public partial class MessageDialog : Window
         return dialog._result;
     }
 
-    private void Dismiss_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+    private void Dismiss_Click(object sender, RoutedEventArgs e)
+    {
+        _result = ConfirmButton.IsVisible ? MessageBoxResult.No : MessageBoxResult.OK;
+        DialogResult = false;
+    }
     private void Confirm_Click(object sender, RoutedEventArgs e)
     {
         _result = MessageBoxResult.Yes;
