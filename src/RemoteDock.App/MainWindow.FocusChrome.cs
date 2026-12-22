@@ -12,6 +12,7 @@ public partial class MainWindow
 {
     private void UpdateFocusChrome()
     {
+        _fullscreenReveal.Stop();
         FullscreenFocusPopup.IsOpen = false;
         FocusTitleHost.Content = null;
         FullscreenFocusHost.Content = null;
@@ -94,15 +95,27 @@ public partial class MainWindow
 
     private void FocusClose_Click(object sender, RoutedEventArgs e) => SystemCommands.CloseWindow(this);
 
+    private readonly DispatcherTimer _fullscreenReveal = new() { Interval = TimeSpan.FromMilliseconds(500) };
+
     private void FullscreenFocusEdge_MouseEnter(object sender, MouseEventArgs e)
     {
-        if (!_fullScreen) return;
+        if (!_fullScreen || FullscreenFocusPopup.IsOpen) return;
+        _fullscreenReveal.Start();
+    }
+
+    private void FullscreenFocusEdge_MouseLeave(object sender, MouseEventArgs e) => _fullscreenReveal.Stop();
+
+    private void RevealFullscreenControls(object? sender, EventArgs e)
+    {
+        _fullscreenReveal.Stop();
+        if (!_fullScreen || _closing) return;
         FullscreenFocusPopup.IsOpen = true;
         RevealFocusSession();
     }
 
     private void FullscreenFocusHost_MouseLeave(object sender, MouseEventArgs e)
     {
+        _fullscreenReveal.Stop();
         FullscreenFocusPopup.IsOpen = false;
     }
 

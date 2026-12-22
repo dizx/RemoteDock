@@ -180,7 +180,7 @@
       </DockPanel>
     </Border>
     </ContentControl>
-    <Border x:Name="FullscreenFocusEdge" Grid.Row="1" Height="3" Background="{StaticResource Surface}" Visibility="Collapsed" MouseEnter="FullscreenFocusEdge_MouseEnter" />
+    <Border x:Name="FullscreenFocusEdge" Grid.Row="1" Height="3" Background="{StaticResource Surface}" Visibility="Collapsed" MouseEnter="FullscreenFocusEdge_MouseEnter" MouseLeave="FullscreenFocusEdge_MouseLeave" />
     <Popup x:Name="FullscreenFocusPopup" PlacementTarget="{Binding ElementName=FullscreenFocusEdge}" Placement="Bottom" StaysOpen="True" AllowsTransparency="True">
       <ContentControl x:Name="FullscreenFocusHost" Width="{Binding ActualWidth, ElementName=FullscreenFocusEdge}" MouseLeave="FullscreenFocusHost_MouseLeave" />
     </Popup>
@@ -276,8 +276,8 @@
         </ListBox>
         <Grid x:Name="SessionSurface" Grid.Row="1" Background="Black" ClipToBounds="True">
           <StackPanel x:Name="Welcome" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440" Margin="32">
-            <TextBlock Text="Room for the remote." FontSize="32" FontWeight="SemiBold" />
-            <TextBlock x:Name="WelcomeDescription" Text="Connect to a Windows desktop or Hyper-V console. Fit your workspace with fewer remote pixels and more room to work."
+            <TextBlock Text="Remote connections" FontSize="32" FontWeight="SemiBold" />
+            <TextBlock x:Name="WelcomeDescription" Text="Add a connection to a Windows desktop or a Hyper-V virtual machine."
                        TextWrapping="Wrap" Foreground="#A9BBCD" FontSize="16" Margin="0,16,0,24" />
             <Button x:Name="WelcomeAction" Content="Add your first connection" Click="Welcome_Click" HorizontalAlignment="Left" />
             <TextBlock Text="Scaled Fit · 1/2 resolution · adapts as you resize" Foreground="#7CC9D4" Margin="3,18,0,0" />
@@ -288,8 +288,14 @@
     <Popup x:Name="SidebarPopup" Placement="Right" PlacementTarget="{Binding ElementName=SidebarRail}"
            AllowsTransparency="True" StaysOpen="True" PopupAnimation="None" Closed="SidebarPopup_Closed" />
     <Border x:Name="StatusBar" Grid.Row="3" Background="{StaticResource Surface}" Padding="10,2">
-      <TextBlock x:Name="StatusText" Text="Ready" FontSize="11" Foreground="#A9BBCD" TextTrimming="CharacterEllipsis"
+      <DockPanel>
+        <Button x:Name="VmControlsButton" DockPanel.Dock="Right" Content="VM controls ▾" Click="VmControls_Click"
+                Visibility="Collapsed" FontSize="12" Padding="8,2" Margin="8,0,0,0">
+          <Button.ContextMenu><ContextMenu Placement="Top" /></Button.ContextMenu>
+        </Button>
+        <TextBlock VerticalAlignment="Center" x:Name="StatusText" Text="Ready" FontSize="11" Foreground="#A9BBCD" TextTrimming="CharacterEllipsis"
                  TextWrapping="NoWrap" MaxHeight="18" />
+      </DockPanel>
     </Border>
   </Grid>
 </Window>

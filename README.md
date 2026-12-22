@@ -27,7 +27,7 @@ Navigation, tabs, and normal toolbars step aside. Open sessions, **Exit Focus**,
 and **Full screen** move into the title bar alongside the Windows
 window controls. Use the mouse wheel over the session buttons to scroll long lists.
 Fullscreen is a separate, distraction-free view with no Focus/Normal toggle.
-Move the pointer to the top edge to reveal session controls and **Exit full screen**;
+Hover at the top edge for half a second to reveal session controls and **Exit full screen**;
 they hide again when the pointer leaves the popup. Exiting returns to the windowed
 mode you entered from.
 
@@ -47,7 +47,7 @@ desktop extends across your Windows displays, and switching server tabs switches
 the session on every monitor together. Other tabs reconnect for multi-monitor use
 when you first select them.
 
-Move the pointer to the top edge of the monitor where RemoteDock was opened to
+Hover for half a second at the top edge of the monitor where RemoteDock was opened to
 reveal the session controls. Choose **Exit all monitors** to return to the previous
 window layout. Changing the Windows monitor layout also returns to one monitor.
 
@@ -77,7 +77,7 @@ restore list intact.
 
 ## Get connected
 
-1. Run **`RemoteDock-1.0.33-win-x64-Setup.exe`** and choose an all-users or
+1. Run **`RemoteDock-1.0.34-win-x64-Setup.exe`** and choose an all-users or
    current-user installation. The installer includes the .NET runtime.
 2. Add an **RDP** or **Hyper-V** connection, or import your existing connections.
 3. For Hyper-V, enter the host, click **Load VMs**, and select a VM by name.
@@ -144,6 +144,7 @@ interacting with those windows. Focused checks are also available:
 
 ```powershell
 dotnet run --project tests/RemoteDock.SmokeTests -c Release -- --session-status-only
+dotnet run --project tests/RemoteDock.SmokeTests -c Release -- --fullscreen-only
 dotnet run --project tests/RemoteDock.SmokeTests -c Release -- --multi-monitor-only
 dotnet run --project tests/RemoteDock.SmokeTests -c Release -- --hyperv-only
 dotnet run --project tests/RemoteDock.SmokeTests -c Release -- --elevation-only
@@ -181,7 +182,7 @@ The script generates the RDP wrappers, publishes a self-contained Release build
 with the .NET runtime, and compiles `installer/RemoteDock.iss`. For a custom Inno
 Setup location, pass `-IsccPath "C:\path\to\ISCC.exe"`.
 
-Output: `artifacts/installer/RemoteDock-1.0.33-win-x64-Setup.exe`.
+Output: `artifacts/installer/RemoteDock-1.0.34-win-x64-Setup.exe`.
 Version metadata is defined in `Directory.Build.props`.
 The installed application and its shortcuts use `RemoteDock.exe`.
 
@@ -251,7 +252,7 @@ between these modes.
 When connecting to an off or saved VM, RemoteDock offers to **Start** or **Resume**
 it before opening the console. Closing a Hyper-V tab or exiting RemoteDock asks
 whether to **Save state**; choose **No** to disconnect and leave the VM as it is.
-Right-click a saved connection or its session tab for **Start/Resume** and
+Select **VM controls** in the status bar or right-click a saved connection or tab for **Start/Resume** and
 **Save state**, along with an explicit **VM state** line. If local permissions
 prevent loading the state, the menu offers **Restart as administrator…**.
 These actions use your Windows identity and require Hyper-V

@@ -16,7 +16,21 @@
       <StackPanel Margin="0,0,12,0">
         <TextBlock x:Name="Heading" Text="Connection" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,18" />
         <Label Target="{Binding ElementName=NameBox}" Foreground="White" Content="_Name" />
-        <TextBox x:Name="NameBox" />
+        <Grid>
+          <TextBox x:Name="NameBox" />
+          <TextBlock Text="New connection" Foreground="#91A5BB" Margin="9,3,9,10" VerticalAlignment="Center" IsHitTestVisible="False">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Text, ElementName=NameBox}" Value="">
+                    <Setter Property="Visibility" Value="Visible" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </Grid>
         <TextBlock x:Name="GroupLabel" Text="Group" />
         <ComboBox x:Name="GroupBox" DisplayMemberPath="Label" SelectionChanged="Group_Changed" AutomationProperties.Name="Connection group" />
         <StackPanel x:Name="TargetFields">

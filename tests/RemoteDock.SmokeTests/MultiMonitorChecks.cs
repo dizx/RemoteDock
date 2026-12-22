@@ -154,7 +154,7 @@ internal static class MultiMonitorChecks
             focus.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             fullscreen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(150);
-            CheckSingleMonitorFullscreen(window);
+            await CheckSingleMonitorFullscreen(window);
             window.SetMultiMonitor(true);
             await Task.Delay(150);
             Require(!window.IsMultiMonitor && !((Button)window.FindName("MultiMonitorButton")).IsEnabled &&
@@ -169,7 +169,7 @@ internal static class MultiMonitorChecks
             fullscreen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(150);
             Require(window.WindowStyle == WindowStyle.None, "Fullscreen retained a native window frame.");
-            CheckSingleMonitorFullscreen(window);
+            await CheckSingleMonitorFullscreen(window);
             fullscreen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(150);
             Require(window.WindowState == WindowState.Normal && window.WindowStyle == WindowStyle.SingleBorderWindow &&
@@ -208,7 +208,7 @@ internal static class MultiMonitorChecks
         Console.WriteLine("PASS: native RDP and Enhanced Session multimon configuration; physical monitor bounds; primary Focus controls; both displays follow tabs; reconnect preserves layout; no single-monitor resize/zoom; exit restores placement; hotplug and basic-console fallback.");
     }
 
-    private static void CheckSingleMonitorFullscreen(MainWindow window)
+    internal static async Task CheckSingleMonitorFullscreen(MainWindow window)
     {
         Require(!((Button)window.FindName("FocusButton")).IsEnabled &&
             ((Button)window.FindName("ExitFocusButton")).Visibility == Visibility.Collapsed &&
@@ -226,7 +226,19 @@ internal static class MultiMonitorChecks
             "The Focus shortcut changed the windowed mode while fullscreen was active.");
         typeof(MainWindow).GetMethod("FullscreenFocusEdge_MouseEnter", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(window, [null, new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)]);
-        Require(((System.Windows.Controls.Primitives.Popup)window.FindName("FullscreenFocusPopup")).IsOpen,
+        var popup = (System.Windows.Controls.Primitives.Popup)window.FindName("FullscreenFocusPopup");
+        Require(!popup.IsOpen, "Fullscreen controls appeared immediately.");
+        var edge = (FrameworkElement)window.FindName("FullscreenFocusEdge");
+        edge.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+            { RoutedEvent = UIElement.MouseLeaveEvent });
+        await Task.Delay(550);
+        Require(!popup.IsOpen, "Leaving the edge did not cancel the pending menu.");
+        edge.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+            { RoutedEvent = UIElement.MouseEnterEvent });
+        await Task.Delay(350);
+        Require(!popup.IsOpen, "A short hover revealed fullscreen controls.");
+        await Task.Delay(250);
+        Require(popup.IsOpen,
             "Fullscreen entered from normal mode did not reveal top-edge controls.");
         ((System.Windows.Controls.Primitives.Popup)window.FindName("FullscreenFocusPopup")).IsOpen = false;
     }

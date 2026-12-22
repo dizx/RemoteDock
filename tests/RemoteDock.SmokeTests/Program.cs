@@ -140,6 +140,15 @@ internal static class Program
                     app.Shutdown(0);
                     return;
                 }
+                if (args.Contains("--fullscreen-only"))
+                {
+                    ((Button)window.FindName("FullscreenButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Task.Delay(150);
+                    await MultiMonitorChecks.CheckSingleMonitorFullscreen(window);
+                    window.Close();
+                    app.Shutdown(0);
+                    return;
+                }
                 if (args.Contains("--multi-monitor-only"))
                 {
                     await MultiMonitorChecks.Run(window);

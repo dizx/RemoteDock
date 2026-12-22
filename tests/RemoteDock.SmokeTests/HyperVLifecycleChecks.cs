@@ -107,7 +107,8 @@ internal static class HyperVLifecycleChecks
 
         var unavailable = new HyperVSessionActions { GetAsync = _ => Task.FromException<HyperVVirtualMachine>(new UnauthorizedAccessException()) };
         Require(!await unavailable.PrepareConnectAsync(profile, (_, _) => false), "Unavailable WMI ignored declined console fallback.");
-        Require(await unavailable.PrepareConnectAsync(profile, (_, _) => true), "Unavailable WMI blocked explicit console fallback.");
+        Require(await unavailable.PrepareConnectAsync(profile with { VirtualMachineName = "Build VM" },
+            (message, _) => message.Contains("Build VM") && message.Contains(profile.Host) && message.Contains("management")), "Unavailable WMI blocked explicit console fallback.");
         await RequireFailure(() => unavailable.PrepareDisconnectAsync(profile, (_, _) => true));
 
         await CheckMenusAndPendingClose(profile, actions, state => vm = vm with { State = state }, () => changes);
@@ -185,6 +186,18 @@ internal static class HyperVLifecycleChecks
 
             window.VmActions = actions;
             var session = window.AddSession(profile, "", connect: false);
+            setState(2);
+            using var offline = new SessionView(profile, "", connectOnLoad: false);
+            offline.HandleDisconnected("Disconnected: console unavailable", 516);
+            Require(offline.Status.Contains("2179") && offline.Status.Contains("console unavailable"),
+                $"Remote console failure lost the original error or the host port. Got {offline.Status}");
+            var controls = (Button)window.FindName("VmControlsButton");
+            Require(controls is { IsVisible: true }, "Active VM controls are hidden.");
+            controls.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            Require(controls.ContextMenu.IsOpen && controls.ContextMenu.Items.OfType<MenuItem>().Any(i => (string)i.Header == "Save state" && i.IsEnabled),
+                "Active VM controls did not load available management actions.");
+            controls.ContextMenu.IsOpen = false;
             var tabs = (ListBox)window.FindName("Tabs");
             var tabMenu = ((ListBoxItem)tabs.Items[0]).ContextMenu;
             setState(2);

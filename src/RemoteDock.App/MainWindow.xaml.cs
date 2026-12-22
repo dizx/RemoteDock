@@ -43,9 +43,11 @@ public partial class MainWindow : Window
         _sessionStore = sessionStore;
         _elevationRetry = retry;
         InitializeComponent();
+        _fullscreenReveal.Tick += RevealFullscreenControls;
         StateChanged += (_, _) => ScheduleFocusCaptionLayout();
         SizeChanged += (_, _) => ScheduleFocusCaptionLayout();
         DpiChanged += (_, _) => ScheduleFocusCaptionLayout();
+        AddVmMenuItems(VmControlsButton.ContextMenu, () => ActiveSession?.Profile);
         AddVmMenuItems(ConnectionsList.ContextMenu, () => SelectedEntry as ConnectionProfile, 2);
         _sidebarHideTimer.Tick += HideSidebarAfterDelay;
         _sidebarShowTimer.Tick += ShowSidebarAfterDelay;
@@ -59,6 +61,7 @@ public partial class MainWindow : Window
                 "Connection file", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         AutoHideBox.IsChecked = _catalog.AutoHideConnections;
+        _fullscreenReveal.Tick += RevealFullscreenControls;
         StateChanged += (_, _) => { if (WindowState != WindowState.Minimized) _lastNonMinimizedState = WindowState; };
         RestoreWindowPlacement();
         RefreshConnections();
@@ -151,12 +154,12 @@ public partial class MainWindow : Window
                 foreach (var child in children) item.Items.Add(child);
                 items.Add(item);
             }
-            foreach (var profile in _catalog.OrderedConnections(parent).Where(p => includeAll || Matches(p.Name) || Matches(p.Host)))
+            foreach (var profile in _catalog.OrderedConnections(parent).Where(p => includeAll || Matches(p.Name) || Matches(p.Host) || Matches(p.VirtualMachineName)))
             {
                 var header = new StackPanel { Margin = new Thickness(0, 3, 0, 3) };
                 header.Children.Add(new TextBlock { Text = profile.Name, FontWeight = FontWeights.SemiBold });
-                header.Children.Add(new TextBlock { Text = profile.Host, FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(145, 165, 187)) });
-                var item = new TreeViewItem { Header = header, Tag = profile, ToolTip = profile.Host, Foreground = ConnectionsList.Foreground,
+                header.Children.Add(new TextBlock { Text = HyperVHost.Target(profile), FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(145, 165, 187)) });
+                var item = new TreeViewItem { Header = header, Tag = profile, ToolTip = HyperVHost.Target(profile), Foreground = ConnectionsList.Foreground,
                     Style = (Style)FindResource("ConnectionTreeItemStyle") };
                 System.Windows.Automation.AutomationProperties.SetName(item, profile.Name);
                 items.Add(item);
@@ -473,12 +476,12 @@ public partial class MainWindow : Window
         session.LeaveMultiMonitorRequested += Session_LeaveMultiMonitorRequested;
         var header = new StackPanel { Orientation = Orientation.Horizontal };
         header.Children.Add(new TextBlock { Text = profile.Name.ReplaceLineEndings(" "), TextWrapping = TextWrapping.NoWrap,
-            TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 200, ToolTip = profile.Name,
+            TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 200, ToolTip = profile.Kind == ConnectionKind.HyperV ? HyperVHost.Target(profile) : profile.Name,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 6, 0) });
         var close = new Button { Content = "×", Width = 20, Height = 20, Padding = new Thickness(0), Margin = new Thickness(0), ToolTip = "Close and disconnect session" };
         close.Click += async (_, e) => { e.Handled = true; await RequestCloseSessionAsync(session); };
         header.Children.Add(close);
-        var tab = new ListBoxItem { Content = header, Tag = session, Padding = new Thickness(3, 2, 3, 2), ToolTip = profile.Host, ContextMenu = new ContextMenu() };
+        var tab = new ListBoxItem { Content = header, Tag = session, Padding = new Thickness(3, 2, 3, 2), ToolTip = HyperVHost.Target(profile), ContextMenu = new ContextMenu() };
         var edit = new MenuItem { Header = "Edit connection", Icon = new TextBlock { FontFamily = new FontFamily("Segoe MDL2 Assets"), Text = "\uE70F" } };
         edit.Click += (_, _) => { if (_catalog.Connections.FirstOrDefault(p => p.Id == session.Profile.Id) is { } saved) EditConnection(saved); };
         tab.ContextMenu.Items.Add(edit);
@@ -557,6 +560,7 @@ public partial class MainWindow : Window
     {
         SetStatusText(ActiveSession?.Status ?? "Ready");
         Title = ActiveSession is { } active ? $"{active.Profile.Name} — RemoteDock" : "RemoteDock";
+        VmControlsButton.Visibility = ActiveSession?.Profile.Kind == ConnectionKind.HyperV ? Visibility.Visible : Visibility.Collapsed;
         ReconnectButton.IsEnabled = ActiveSession is not null;
         MultiMonitorButton.IsEnabled = !_focusMode && ActiveSession is { SupportsMultiMonitor: true };
         FocusMultiMonitorButton.IsEnabled = _multiMonitor;
@@ -575,7 +579,7 @@ public partial class MainWindow : Window
         var profile = SelectedEntry as ConnectionProfile ?? _catalog.OrderConnections(_catalog.Connections).FirstOrDefault();
         WelcomeAction.Content = profile is null ? "Add your first connection" : $"Connect to {profile.Name}";
         WelcomeDescription.Text = profile is null
-            ? "Connect to a Windows desktop or Hyper-V console. Fit your workspace with fewer remote pixels and more room to work."
+            ? "Add a connection to a Windows desktop or a Hyper-V virtual machine."
             : "Your saved connections are ready. Choose one from the connections panel or open it below.";
     }
 
@@ -714,6 +718,7 @@ public partial class MainWindow : Window
     {
         _sidebarShowTimer.Stop();
         SidebarPopup.IsOpen = false;
+        _fullscreenReveal.Stop();
         FullscreenFocusPopup.IsOpen = false;
     }
     private void SidebarPopup_Closed(object? sender, EventArgs e) => _sidebarHideTimer.Stop();

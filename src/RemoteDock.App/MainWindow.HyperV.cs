@@ -32,7 +32,7 @@ public partial class MainWindow
             SetStatusText("A Hyper-V operation is already in progress. Try again when it finishes.");
             return false;
         }
-        SetStatusText($"Checking virtual machine on {profile.Host}…");
+        SetStatusText($"Checking {HyperVHost.Target(profile)}…");
         return true;
     }
 
@@ -73,6 +73,12 @@ public partial class MainWindow
             return ConfirmVmAction($"Could not save or check the state of '{session.Profile.Name}': {ex.Message}\n\nDisconnect anyway?", "Virtual machine state unavailable");
         }
         finally { session.FinishOperation(); }
+    }
+
+    private void VmControls_Click(object sender, RoutedEventArgs e)
+    {
+        VmControlsButton.ContextMenu.PlacementTarget = VmControlsButton;
+        VmControlsButton.ContextMenu.IsOpen = true;
     }
 
     private void AddVmMenuItems(ContextMenu menu, Func<ConnectionProfile?> getProfile, int? insertAt = null)
@@ -130,7 +136,7 @@ public partial class MainWindow
                     start.ToolTip = save.ToolTip = $"Could not check VM state: {ex.Message}";
                     needsElevation = HyperVHost.ShouldOfferElevation(profile!, ex);
                     state.Header = needsElevation ? "VM state: administrator access needed" : "VM state: unavailable";
-                    state.ToolTip = ex.Message;
+                    state.ToolTip = $"{HyperVHost.Target(profile!)}: {ex.Message}";
                     if (needsElevation)
                     {
                         start.Header = "Restart as administrator…";

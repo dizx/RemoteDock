@@ -8,6 +8,14 @@ namespace RemoteDock.App;
 
 internal static class HyperVHost
 {
+    internal static string Target(ConnectionProfile profile)
+    {
+        if (profile.Kind != ConnectionKind.HyperV) return profile.Host;
+        var vm = string.IsNullOrWhiteSpace(profile.VirtualMachineName)
+            ? profile.VirtualMachineId.ToString() : profile.VirtualMachineName;
+        return $"VM {vm} on {profile.Host}";
+    }
+
     internal static bool IsLocal(string host)
     {
         host = host.Trim();

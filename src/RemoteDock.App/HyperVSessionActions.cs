@@ -13,7 +13,7 @@ internal sealed class HyperVSessionActions
         Action<string>? report = null)
     {
         if (profile.Kind != ConnectionKind.HyperV) return true;
-        report?.Invoke($"Checking virtual machine on {profile.Host}…");
+        report?.Invoke($"Checking {HyperVHost.Target(profile)}…");
         HyperVVirtualMachine vm;
         try { vm = await GetAsync(profile); }
         catch (Exception ex) when (HyperVHost.ShouldOfferElevation(profile, ex)) { throw; }
@@ -21,7 +21,7 @@ internal sealed class HyperVSessionActions
         {
             if (isCancelled?.Invoke() == true) return false;
             report?.Invoke($"VM state unavailable: {ex.Message}");
-            return confirm($"Could not check the VM state on '{profile.Host}': {ex.Message}\n\nConnect to its console anyway?", "VM state unavailable");
+            return confirm($"Hyper-V management is unavailable for {HyperVHost.Target(profile)}. Start, resume and save require management access.\n\n{ex.Message}\n\nTry opening the VM console anyway?", "VM state unavailable");
         }
         if (isCancelled?.Invoke() == true) return false;
         report?.Invoke($"{vm.Name} · {vm.StateName}");

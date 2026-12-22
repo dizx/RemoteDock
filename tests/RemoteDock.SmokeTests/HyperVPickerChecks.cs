@@ -11,6 +11,9 @@ internal static class HyperVPickerChecks
 {
     internal static async Task Run()
     {
+        var fresh = new ConnectionEditor();
+        Require(((TextBox)fresh.FindName("NameBox")).Text == "", "New connections must start with an empty name.");
+        fresh.Close();
         var id = Guid.NewGuid();
         var otherId = Guid.NewGuid();
         var profile = new ConnectionProfile { Host = "host.invalid", Kind = ConnectionKind.HyperV, Port = 2179,
@@ -18,6 +21,8 @@ internal static class HyperVPickerChecks
         var editor = new ConnectionEditor(profile);
         try
         {
+            var name = (TextBox)editor.FindName("NameBox");
+            name.Text = "";
             var picker = (ComboBox)editor.FindName("VmBox");
             var manual = (TextBox)editor.FindName("VmIdBox");
             var host = (TextBox)editor.FindName("HostBox");
@@ -31,6 +36,7 @@ internal static class HyperVPickerChecks
             Require(((HyperVVirtualMachine)picker.SelectedItem).Name == "Renamed VM", "Discovery did not match a renamed VM by GUID.");
             Require(((HyperVVirtualMachine)picker.SelectedItem).Label == "Renamed VM · Running", "The VM picker did not show its name and state.");
             picker.SelectedIndex = 0;
+            Require(name.Text == "Other VM", "Automatic connection name still identifies the previous VM.");
             Require(manual.Text == otherId.ToString("D"), "Selecting a VM did not populate its ID.");
             await editor.LoadVirtualMachinesAsync((_, _) => Task.FromException<HyperVVirtualMachine[]>(new UnauthorizedAccessException()));
             Require(manual.Text == otherId.ToString("D") && ((Expander)editor.FindName("VmIdDetails")).IsExpanded,
@@ -44,6 +50,7 @@ internal static class HyperVPickerChecks
             Require(picker.Items.Count == 0 && manual.Text == "", "An old host's discovery result survived a host change.");
             await editor.LoadVirtualMachinesAsync((_, _) => Task.FromResult(Array.Empty<HyperVVirtualMachine>()));
             Require(!picker.IsEnabled && manual.Text == "", "An empty host selected a VM.");
+            name.Text = "Custom alias";
             manual.Text = id.ToString("D");
             _ = editor.Dispatcher.BeginInvoke(new Action(() => ((Button)editor.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
             Require(editor.ShowDialog() == true && editor.Result is { } result && result.VirtualMachineId == id && result.VirtualMachineName == "",

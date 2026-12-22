@@ -246,7 +246,9 @@ public sealed class SessionView : UserControl, IDisposable
             LayoutClient();
             if (_connectOnLoad)
             {
-                ShowSessionStatus($"Connecting to {Profile.Host}:{Profile.Port}…");
+                ShowSessionStatus(Profile.Kind == ConnectionKind.HyperV
+                    ? $"Opening Hyper-V console on port {Profile.Port}…"
+                    : $"Connecting to {Profile.Host}:{Profile.Port}…");
                 _client.Connect();
             }
             else
@@ -661,6 +663,11 @@ public sealed class SessionView : UserControl, IDisposable
             }), DispatcherPriority.Background);
             return;
         }
+        if (Profile.Kind == ConnectionKind.HyperV && !HyperVHost.IsLocal(Profile.Host) &&
+            disconnectReason > 2 && !_preserveOperationResult)
+        {
+            status += $"\nCheck console access on {Profile.Host} (TCP port {Profile.Port}). VM controls use separate Hyper-V management access.";
+        }
         // Saving the VM can disconnect its console before or after the management job completes.
         SetStatus(_preserveOperationResult ? Status : status);
     }
@@ -692,7 +699,8 @@ public sealed class SessionView : UserControl, IDisposable
     {
         if (_disposed) return;
         Status = _operationStatus ?? status;
-        string text = $"{Profile.Name}\n\n{Status}";
+        string target = Profile.Kind == ConnectionKind.HyperV ? HyperVHost.Target(Profile) : Profile.Name;
+        string text = $"{target}\n\n{Status}";
         if (_statusScreen.Text != text) _statusScreen.Text = text;
         bool showStatus = !_remoteDisplayReady || _operationStatus is not null;
         if (showStatus) EndDisplayTransition();

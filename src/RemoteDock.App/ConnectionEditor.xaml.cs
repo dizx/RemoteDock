@@ -23,6 +23,7 @@ public partial class ConnectionEditor : Window
     private bool _closed;
     private bool _selectingVm;
     private string _vmHost = "";
+    private string? _autoName;
     private string _selectedVmName = "";
     public ConnectionProfile? Result { get; private set; }
     public ConnectionGroup? GroupResult { get; private set; }
@@ -30,7 +31,7 @@ public partial class ConnectionEditor : Window
 
     public ConnectionEditor(ConnectionProfile? profile = null, ConnectionCatalog? catalog = null,
         Guid? defaultGroup = null, bool hasSavedPassword = false)
-        : this(profile ?? new ConnectionProfile { GroupId = defaultGroup,
+        : this(profile ?? new ConnectionProfile { Name = "", GroupId = defaultGroup,
             Inherit = defaultGroup is null ? InheritedSettings.None : InheritedSettings.All },
             catalog ?? new(), (ConnectionGroup?)null, hasSavedPassword) { }
 
@@ -257,7 +258,8 @@ public partial class ConnectionEditor : Window
         {
             _selectedVmName = vm.Name;
             VmIdBox.Text = vm.Id.ToString("D");
-            if (string.IsNullOrWhiteSpace(NameBox.Text) || NameBox.Text == "New connection") NameBox.Text = vm.Name;
+            if (string.IsNullOrWhiteSpace(NameBox.Text) || NameBox.Text == _autoName)
+                NameBox.Text = _autoName = vm.Name;
         }
         finally { _selectingVm = false; }
     }
@@ -266,6 +268,8 @@ public partial class ConnectionEditor : Window
     {
         if (_loading || _selectingVm) return;
         _selectedVmName = "";
+        if (NameBox.Text == _autoName) NameBox.Clear();
+        _autoName = null;
         VmBox.SelectedItem = null;
         if (Guid.TryParse(VmIdBox.Text, out var id))
             VmBox.SelectedItem = VmBox.Items.OfType<HyperVVirtualMachine>().FirstOrDefault(vm => vm.Id == id);
