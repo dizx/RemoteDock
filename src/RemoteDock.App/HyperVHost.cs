@@ -1,5 +1,8 @@
 using System;
 using System.Management;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
 using System.Security.Principal;
 using System.Threading;
 using RemoteDock.Core;
@@ -8,12 +11,16 @@ namespace RemoteDock.App;
 
 internal static class HyperVHost
 {
+    internal static ConnectionProfile ForThisComputer(ConnectionProfile profile) =>
+        profile.DirectGuestRdp && IsLocal(profile.Host) ? profile with { DirectGuestRdp = false } : profile;
+
     internal static string Target(ConnectionProfile profile)
     {
         if (profile.Kind != ConnectionKind.HyperV) return profile.Host;
         var vm = string.IsNullOrWhiteSpace(profile.VirtualMachineName)
             ? profile.VirtualMachineId.ToString() : profile.VirtualMachineName;
-        return $"VM {vm} on {profile.Host}";
+        string target = $"VM {vm} on {profile.Host}";
+        return ForThisComputer(profile).DirectGuestRdp ? $"{target} · RDP to {profile.GuestHost}" : target;
     }
 
     internal static bool IsLocal(string host)
@@ -21,8 +28,19 @@ internal static class HyperVHost
         host = host.Trim();
         if (host == ".") return true;
         host = host.TrimEnd('.');
-        return host.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ||
-            host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host is "127.0.0.1" or "::1";
+        if (host.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ||
+            host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+        try
+        {
+            if (host.StartsWith(Environment.MachineName + ".", StringComparison.OrdinalIgnoreCase))
+                return host.Equals($"{Environment.MachineName}.{IPGlobalProperties.GetIPGlobalProperties().DomainName}",
+                    StringComparison.OrdinalIgnoreCase);
+            if (IPAddress.TryParse(host, out var ip))
+                return IPAddress.IsLoopback(ip) || NetworkInterface.GetAllNetworkInterfaces()
+                    .Any(adapter => adapter.GetIPProperties().UnicastAddresses.Any(address => address.Address.Equals(ip)));
+        }
+        catch (NetworkInformationException) { }
+        return false;
     }
 
     internal static bool IsElevated
@@ -51,6 +69,23 @@ internal static class HyperVHost
 
     internal static ManagementScope Connect(ConnectionProfile profile, CancellationToken cancellationToken)
     {
+        return Connect(CreateScope(profile), cancellationToken);
+    }
+
+    internal static ManagementScope Connect(ManagementScope scope, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        scope.Connect();
+        cancellationToken.ThrowIfCancellationRequested();
+        return scope;
+    }
+
+    internal static ManagementScope CreateScope(ConnectionProfile profile) =>
+        CreateScope(profile, profile.Kind == ConnectionKind.HyperV && !IsLocal(profile.Host)
+            ? CredentialStore.Read(CredentialStore.ProfileTarget(profile)) : null);
+
+    internal static ManagementScope CreateScope(ConnectionProfile profile, SavedCredential? login)
+    {
         bool local = IsLocal(profile.Host);
         var options = new ConnectionOptions
         {
@@ -58,11 +93,12 @@ internal static class HyperVHost
             Impersonation = ImpersonationLevel.Impersonate,
             Timeout = TimeSpan.FromSeconds(15)
         };
-        var scope = new ManagementScope($@"\\{(local ? "." : profile.Host)}\root\virtualization\v2", options);
-        cancellationToken.ThrowIfCancellationRequested();
-        scope.Connect();
-        cancellationToken.ThrowIfCancellationRequested();
-        return scope;
+        if (!local && login is not null)
+        {
+            options.Username = login.UserName;
+            options.Password = login.Password;
+        }
+        return new ManagementScope($@"\\{(local ? "." : profile.Host)}\root\virtualization\v2", options);
     }
 }
 

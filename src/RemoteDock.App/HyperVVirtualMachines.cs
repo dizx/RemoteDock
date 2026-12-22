@@ -26,10 +26,10 @@ internal sealed record HyperVVirtualMachine(Guid Id, string Name, ushort? State)
 
 internal static class HyperVVirtualMachines
 {
-    internal static Task<HyperVVirtualMachine[]> LoadAsync(ConnectionProfile profile, CancellationToken cancellationToken) =>
+    internal static Task<HyperVVirtualMachine[]> LoadAsync(ConnectionProfile profile, SavedCredential? login, CancellationToken cancellationToken) =>
         Task.Run(() =>
         {
-            var scope = HyperVHost.Connect(profile, cancellationToken);
+            var scope = HyperVHost.Connect(HyperVHost.CreateScope(profile, login), cancellationToken);
             using var searcher = new ManagementObjectSearcher(scope,
                 new ObjectQuery("SELECT Name, ElementName, EnabledState FROM Msvm_ComputerSystem"),
                 new EnumerationOptions { Timeout = TimeSpan.FromSeconds(15) });

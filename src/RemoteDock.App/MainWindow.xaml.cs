@@ -214,13 +214,12 @@ public partial class MainWindow : Window
     {
         try
         {
-            bool hasPassword = existing is not null && CredentialStore.Read(CredentialStore.ConnectionTarget(existing.Id)) is not null;
+            bool hasPassword = existing is { Kind: ConnectionKind.Rdp } && CredentialStore.Read(CredentialStore.ConnectionTarget(existing.Id)) is not null;
             var editor = new ConnectionEditor(existing, _catalog, SelectedGroupId, hasPassword) { Owner = this };
             if (loadVirtualMachines) editor.ContentRendered += async (_, _) => await editor.LoadVirtualMachinesAsync();
             if (editor.ShowDialog() != true || editor.Result is not { } profile) return;
             var updated = _catalog with { Connections = _catalog.Connections.Where(p => p.Id != profile.Id).Append(profile).ToArray() };
-            if (!SaveCatalog(updated, CredentialStore.ConnectionTarget(profile.Id), profile.Kind != ConnectionKind.HyperV && editor.RememberPassword,
-                editor.TakePassword(), _catalog.Resolve(profile).UserName)) return;
+            if (!SaveConnection(updated, existing, profile, editor)) return;
             RefreshConnections(profile.Id);
             SetStatusText("Connection saved. Reconnect to apply updated settings.");
         }
@@ -295,24 +294,44 @@ public partial class MainWindow : Window
         }
     }
 
-    private bool SaveCatalog(ConnectionCatalog catalog, string? target = null, bool? remember = null, string? password = null, string userName = "")
+    private readonly record struct LoginChange(string? Target, bool Remember, string Password, string User, string? Previous);
+
+    internal bool SaveConnection(ConnectionCatalog updated, ConnectionProfile? existing, ConnectionProfile profile, ConnectionEditor editor)
+    {
+        var effective = updated.Resolve(profile);
+        var original = existing is null ? null : _catalog.Resolve(existing);
+        return SaveCatalog(updated,
+            new LoginChange(CredentialStore.ProfileTarget(effective), editor.RememberPassword, editor.TakePassword(),
+                profile.Kind == ConnectionKind.HyperV ? editor.ConsoleUser : effective.UserName,
+                original is null ? null : CredentialStore.ProfileTarget(original)),
+            new LoginChange(CredentialStore.GuestTarget(effective), editor.RememberGuest, editor.TakeGuestPassword(),
+                editor.GuestUser, original is null ? null : CredentialStore.GuestTarget(original)));
+    }
+
+    private bool SaveCatalog(ConnectionCatalog catalog, string? target, bool? remember, string? password = null, string userName = "") =>
+        SaveCatalog(catalog, new LoginChange(target, remember == true, password ?? "", userName, null));
+
+    private bool SaveCatalog(ConnectionCatalog catalog, params LoginChange[] changes)
     {
         var previous = new Dictionary<string, SavedCredential?>();
+        void Remove(string target)
+        {
+            previous[target] = CredentialStore.Read(target);
+            CredentialStore.Delete(target);
+        }
         try
         {
             if (!_storeReadable) throw new IOException("Repair the existing connection file before saving changes.");
             catalog.Validate();
-            if (target is not null && remember.HasValue)
+            foreach (var change in changes)
             {
-                if (!remember.Value)
+                if (change.Previous is string old && old != change.Target) Remove(old);
+                if (change.Target is not string target) continue;
+                if (!change.Remember) Remove(target);
+                else if (change.Password.Length > 0)
                 {
                     previous[target] = CredentialStore.Read(target);
-                    CredentialStore.Delete(target);
-                }
-                else if (!string.IsNullOrEmpty(password))
-                {
-                    previous[target] = CredentialStore.Read(target);
-                    CredentialStore.Write(target, userName, password);
+                    CredentialStore.Write(target, change.User, change.Password);
                 }
             }
             _store.SaveCatalog(catalog);
@@ -341,7 +360,9 @@ public partial class MainWindow : Window
         {
             if (MessageDialog.ShowMessage(this, $"Delete saved connection '{profile.Name}' and its saved password?", "Delete connection",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            if (SaveCatalog(_catalog with { Connections = _catalog.Connections.Where(p => p.Id != profile.Id).ToArray() }, CredentialStore.ConnectionTarget(profile.Id), false)) RefreshConnections();
+            if (SaveCatalog(_catalog with { Connections = _catalog.Connections.Where(p => p.Id != profile.Id).ToArray() },
+                new LoginChange(CredentialStore.ProfileTarget(_catalog.Resolve(profile)), false, "", "", null),
+                new LoginChange(CredentialStore.GuestTarget(profile), false, "", "", null))) RefreshConnections();
         }
         else if (SelectedEntry is ConnectionGroup group)
         {
@@ -406,7 +427,7 @@ public partial class MainWindow : Window
         SessionView? pending = null;
         try
         {
-            var effective = _catalog.Resolve(profile);
+            var effective = HyperVHost.ForThisComputer(_catalog.Resolve(profile));
             if (ActivateExistingSession(effective) is { } existing)
             {
                 if (effective.Kind == ConnectionKind.HyperV && (existing.ConnectsToHost || existing.IsAwaitingConnection) && existing.IsDisconnected)
@@ -467,6 +488,7 @@ public partial class MainWindow : Window
 
     internal SessionView AddSession(ConnectionProfile profile, string password, bool connect = true, bool deferConnect = false)
     {
+        profile = HyperVHost.ForThisComputer(profile);
         if (ActivateExistingSession(profile) is { } existing) return existing;
         var session = SessionFactory(profile, password, connect, deferConnect);
         session.SetMultiMonitor(_multiMonitor, reconnect: false);
@@ -614,7 +636,7 @@ public partial class MainWindow : Window
         try
         {
             var profile = _catalog.Connections.FirstOrDefault(p => p.Id == session.Profile.Id) ?? session.Profile;
-            var effective = _catalog.Resolve(profile);
+            var effective = HyperVHost.ForThisComputer(_catalog.Resolve(profile));
             var lockProfile = session.Profile.Kind == ConnectionKind.HyperV ? session.Profile : effective;
             if (!TryBeginVmOperation(lockProfile)) return;
             operationProfile = lockProfile;
@@ -623,11 +645,12 @@ public partial class MainWindow : Window
                 !await VmActions.PrepareConnectAsync(effective, ConfirmVmAction, () => _closeRequested, session.ReportOperation)) return;
             if (_closeRequested || !SessionSurface.Children.Contains(session)) return;
             session.Reconnect(effective, FindCredential(profile)?.Password);
-            if (Tabs.Items.Cast<ListBoxItem>().FirstOrDefault(t => ReferenceEquals(t.Tag, session)) is { Content: StackPanel header })
+            if (Tabs.Items.Cast<ListBoxItem>().FirstOrDefault(t => ReferenceEquals(t.Tag, session)) is { Content: StackPanel header } tab)
             {
                 var label = (TextBlock)header.Children[0];
                 label.Text = session.Profile.Name.ReplaceLineEndings(" ");
-                label.ToolTip = session.Profile.Name;
+                tab.ToolTip = HyperVHost.Target(effective);
+                label.ToolTip = effective.Kind == ConnectionKind.HyperV ? tab.ToolTip : effective.Name;
             }
         }
         catch (Exception ex) when (HyperVHost.ShouldOfferElevation(operationProfile ?? session.Profile, ex))

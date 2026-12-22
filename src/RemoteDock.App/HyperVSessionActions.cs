@@ -21,7 +21,10 @@ internal sealed class HyperVSessionActions
         {
             if (isCancelled?.Invoke() == true) return false;
             report?.Invoke($"VM state unavailable: {ex.Message}");
-            return confirm($"Hyper-V management is unavailable for {HyperVHost.Target(profile)}. Start, resume and save require management access.\n\n{ex.Message}\n\nTry opening the VM console anyway?", "VM state unavailable");
+            string fallback = profile.DirectGuestRdp
+                ? $"Try Remote Desktop at {profile.GuestHost}:{profile.GuestPort} anyway?"
+                : "Try opening the VM console anyway?";
+            return confirm($"Hyper-V management is unavailable for {HyperVHost.Target(profile)}. Start, resume and save require management access.\n\n{ex.Message}\n\n{fallback}", "VM state unavailable");
         }
         if (isCancelled?.Invoke() == true) return false;
         report?.Invoke($"{vm.Name} · {vm.StateName}");

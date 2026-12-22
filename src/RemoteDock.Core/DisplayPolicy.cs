@@ -12,7 +12,7 @@ public static class DisplayPolicy
 
     public static bool AllowsRemoteResize(ConnectionProfile profile) =>
         profile.DisplayMode is DisplayMode.ScaledFit or DisplayMode.MatchPanel &&
-        (profile.Kind == ConnectionKind.Rdp || profile.EnhancedSession);
+        (!profile.UsesConsole || profile.EnhancedSession);
 
     public static PixelSize RequestedDesktop(ConnectionProfile profile, PixelSize panel)
     {

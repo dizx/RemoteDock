@@ -52,7 +52,7 @@ reveal the session controls. Choose **Exit all monitors** to return to the previ
 window layout. Changing the Windows monitor layout also returns to one monitor.
 
 Requires extended displays and either an RDP connection or a **Hyper-V Enhanced
-Session**. Hyper-V keeps its direct host/VM transport; no guest IP or guest RDP
+Session**. Hyper-V console mode uses host/VM transport. No guest IP or guest RDP
 port is required. Basic Hyper-V consoles remain single-monitor. Multi-monitor
 mode uses the native monitor layout rather than Scaled Fit or single-panel sizing.
 
@@ -77,7 +77,7 @@ restore list intact.
 
 ## Get connected
 
-1. Run **`RemoteDock-1.0.34-win-x64-Setup.exe`** and choose an all-users or
+1. Run **`RemoteDock-1.0.35-win-x64-Setup.exe`** and choose an all-users or
    current-user installation. The installer includes the .NET runtime.
 2. Add an **RDP** or **Hyper-V** connection, or import your existing connections.
 3. For Hyper-V, enter the host, click **Load VMs**, and select a VM by name.
@@ -182,7 +182,7 @@ The script generates the RDP wrappers, publishes a self-contained Release build
 with the .NET runtime, and compiles `installer/RemoteDock.iss`. For a custom Inno
 Setup location, pass `-IsccPath "C:\path\to\ISCC.exe"`.
 
-Output: `artifacts/installer/RemoteDock-1.0.34-win-x64-Setup.exe`.
+Output: `artifacts/installer/RemoteDock-1.0.35-win-x64-Setup.exe`.
 Version metadata is defined in `Directory.Build.props`.
 The installed application and its shortcuts use `RemoteDock.exe`.
 
@@ -235,8 +235,7 @@ them; unrelated connections and local connection history are kept.
 
 For Hyper-V, specify the **host** address and port **2179**, then click **Load VMs**
 and select the virtual machine by its name and state. RemoteDock stores its GUID
-internally, so renaming the VM does not break the connection. Loading uses your
-Windows identity and requires host WMI access. For manual entry, expand
+internally, so renaming the VM does not break the connection. Loading requires host WMI access with your Windows identity or saved host account. For manual entry, expand
 **Advanced: virtual machine ID**; find the
 GUID on the host with:
 
@@ -250,12 +249,12 @@ to provide desktop-style resolution negotiation. There is no silent fallback
 between these modes.
 
 When connecting to an off or saved VM, RemoteDock offers to **Start** or **Resume**
-it before opening the console. Closing a Hyper-V tab or exiting RemoteDock asks
+it before connecting. Closing a Hyper-V tab or exiting RemoteDock asks
 whether to **Save state**; choose **No** to disconnect and leave the VM as it is.
 Select **VM controls** in the status bar or right-click a saved connection or tab for **Start/Resume** and
 **Save state**, along with an explicit **VM state** line. If local permissions
 prevent loading the state, the menu offers **Restart as administrator…**.
-These actions use your Windows identity and require Hyper-V
+These actions require Hyper-V
 management permissions and WMI/DCOM access to the host. Saving preserves the VM's
 memory for the next resume; there is no turn-off or shutdown action.
 
@@ -305,15 +304,27 @@ The bottom status bar stays on one line, with full details in its tooltip.
 
 ### Hyper-V sign-in
 
-Hyper-V uses the Windows account running RemoteDock to access the host. That
-account needs console access, such as Hyper-V Administrators membership. No host
-username, domain or password is entered in Hyper-V connection settings.
-After adding your account to Hyper-V Administrators, sign out of Windows and
-back in so newly launched apps receive the updated group permissions.
+Local Hyper-V connections keep the current Windows identity and console workflow.
+For a VM on another computer, enter its Hyper-V host and optionally select
+**Save host sign-in in Windows Credential Manager**. Enter the host account
+(for example, `HOST\operator`) and password, then choose **Load VMs**.
+The host account is used for management and console access.
 
-After connecting, sign in directly on the VM's Windows login screen. RemoteDock
-does not save or type guest credentials. Regular RDP connections retain their
-normal credential-saving support.
+After selecting a VM, choose how to open it.
+
+- **Hyper-V console** connects through the host. Use it for boot screens or when
+  the VM has no network access. Sign in inside the VM. Enhanced sessions remain optional.
+- **Direct RDP to the VM** uses the VM's own hostname or IP and RDP port
+  (default 3389). Enable Remote Desktop in the guest and ensure the port is reachable.
+  Select **Save VM sign-in in Windows Credential Manager** to use a guest account
+  such as `localadmin` or `DOMAIN\user`. RemoteDock offers to start or resume the VM
+  and waits up to three minutes for the RDP port. Use **VM controls** to manage the
+  VM through the host. To change mode, edit the connection, save and reconnect.
+
+Saved passwords are separate and stay outside the connection file. Uncheck the
+corresponding option and save to forget a sign-in. The guest never falls back to
+the host password. Windows policy may still require interactive authentication.
+Certificate verification stays enabled in both modes.
 
 Use the visible controls to leave Focus Mode/full-screen when the remote control
 captures keyboard input. F11 and Ctrl+Shift+F also work when the local WPF UI has focus.

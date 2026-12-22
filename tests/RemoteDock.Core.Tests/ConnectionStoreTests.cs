@@ -9,6 +9,30 @@ public sealed class ConnectionStoreTests : IDisposable
     private string StorePath => Path.Combine(_directory, "connections.json");
 
     [Fact]
+    public void DirectGuestNeedsItsOwnAddressAndUsesRdpDisplayPolicy()
+    {
+        var vm = new ConnectionProfile { Host = "host", Kind = ConnectionKind.HyperV,
+            VirtualMachineId = Guid.NewGuid(), Port = 2179 };
+        Assert.False(DisplayPolicy.AllowsRemoteResize(vm));
+        var direct = vm with { DirectGuestRdp = true };
+        Assert.Throws<ArgumentException>(direct.Validate);
+        Assert.Throws<ArgumentException>((direct with { GuestHost = "HOST." }).Validate);
+        Assert.Throws<ArgumentException>((direct with { GuestHost = "guest", GuestPort = 65536 }).Validate);
+        direct = direct with { GuestHost = "guest", GuestPort = 3390 };
+        direct.Validate();
+        var store = new ConnectionStore(StorePath);
+        store.SaveCatalog(new() { Connections = [direct] });
+        var loaded = Assert.Single(store.LoadCatalog().Connections);
+        Assert.Equal(direct, loaded);
+        Assert.Equal("guest", loaded.DesktopHost);
+        Assert.Equal(3390, loaded.DesktopPort);
+        Assert.Equal("host", loaded.Host);
+        Assert.True(vm.UsesConsole);
+        Assert.False(loaded.UsesConsole);
+        Assert.True(DisplayPolicy.AllowsRemoteResize(direct));
+    }
+
+    [Fact]
     public void MissingStoreLoadsEmpty()
     {
         Assert.Empty(new ConnectionStore(StorePath).Load());

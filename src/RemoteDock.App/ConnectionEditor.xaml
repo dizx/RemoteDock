@@ -37,7 +37,7 @@
           <TextBlock Text="Connection type" />
           <ComboBox x:Name="KindBox" SelectionChanged="Kind_Changed">
             <ComboBoxItem Content="Remote Desktop (RDP)" />
-            <ComboBoxItem Content="Hyper-V console" />
+            <ComboBoxItem Content="Hyper-V" />
           </ComboBox>
           <TextBlock Text="Host name / IP (Hyper-V: the host, not the guest)" />
           <TextBox x:Name="HostBox" TextChanged="Host_Changed" />
@@ -46,6 +46,29 @@
         <CheckBox x:Name="InheritPortBox" Content="Use group port" Click="Inheritance_Changed" />
         <TextBlock Text="Port" />
         <TextBox x:Name="PortBox" />
+        <StackPanel x:Name="HostAuthenticationPanel" Visibility="Collapsed">
+          <TextBlock Text="Hyper-V host authentication" FontWeight="SemiBold" Margin="0,4,0,4" />
+          <TextBlock Text="Use your Windows account or save a host account for the console and remote VM management. The VM has its own sign-in."
+                     TextWrapping="Wrap" Foreground="#A9BBCD" Margin="0,0,0,6" />
+          <CheckBox x:Name="RememberConsoleLogin" Content="Save host sign-in in Windows Credential Manager" />
+          <StackPanel>
+            <StackPanel.Style>
+              <Style TargetType="StackPanel">
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsChecked, ElementName=RememberConsoleLogin}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </StackPanel.Style>
+            <TextBlock Text="Host account (DOMAIN\user or email)" />
+            <TextBox x:Name="ConsoleAccount" />
+            <TextBlock Text="Host password" />
+            <PasswordBox x:Name="ConsolePassword" AutomationProperties.Name="Host password" />
+            <TextBlock x:Name="ConsoleHint" TextWrapping="Wrap" Foreground="#A9BBCD" Margin="0,0,0,10" />
+          </StackPanel>
+        </StackPanel>
         <StackPanel x:Name="VmPanel">
           <TextBlock Text="Virtual machine" />
           <DockPanel LastChildFill="True">
@@ -62,14 +85,32 @@
                          TextWrapping="Wrap" Foreground="#A9BBCD" />
             </StackPanel>
           </Expander>
+          <StackPanel x:Name="VmModePanel" Visibility="Collapsed">
+            <TextBlock Text="Connect to this VM using" FontWeight="SemiBold" />
+            <ComboBox x:Name="VmMode" SelectionChanged="VmMode_Changed">
+              <ComboBoxItem Content="Hyper-V console" />
+              <ComboBoxItem Content="Direct RDP to the VM" />
+            </ComboBox>
+            <StackPanel x:Name="GuestFields" Visibility="Collapsed">
+              <TextBlock Text="VM hostname or IP address" />
+              <TextBox x:Name="GuestHostBox" />
+              <TextBlock Text="VM Remote Desktop port" />
+              <TextBox x:Name="GuestPortBox" Text="3389" />
+              <TextBlock Text="Enable Remote Desktop in the VM. After startup, RemoteDock waits up to three minutes for the VM’s RDP port."
+                         TextWrapping="Wrap" Foreground="#A9BBCD" Margin="0,0,0,8" />
+              <CheckBox x:Name="RememberGuestLogin" Content="Save VM sign-in in Windows Credential Manager" />
+              <StackPanel x:Name="GuestCredentials" IsEnabled="{Binding IsChecked, ElementName=RememberGuestLogin}">
+                <TextBlock Text="VM account (localadmin, DOMAIN\user or email)" />
+                <TextBox x:Name="GuestAccount" />
+                <TextBlock Text="VM password" />
+                <PasswordBox x:Name="GuestPassword" AutomationProperties.Name="VM password" />
+                <TextBlock x:Name="GuestHint" TextWrapping="Wrap" Foreground="#A9BBCD" Margin="0,0,0,8" />
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
           <CheckBox x:Name="EnhancedBox" Content="Request enhanced session" />
-          <TextBlock Text="Basic console resolution is controlled by the guest. Enhanced sessions require host and guest support."
+          <TextBlock x:Name="ConsoleDescription" Text="Basic console resolution is controlled by the guest. Enhanced sessions require host and guest support."
                      TextWrapping="Wrap" Foreground="#A9BBCD" Margin="0,4,0,12" />
-        </StackPanel>
-        <StackPanel x:Name="HostAuthenticationPanel" Visibility="Collapsed">
-          <TextBlock Text="Hyper-V host authentication" FontWeight="SemiBold" Margin="0,4,0,4" />
-          <TextBlock Text="Uses your signed-in Windows account. Sign in inside the VM after connecting."
-                     TextWrapping="Wrap" Foreground="#A9BBCD" Margin="0,0,0,12" />
         </StackPanel>
         <StackPanel x:Name="HostCredentialFields">
         <CheckBox x:Name="InheritUserBox" Content="Use group user name" Click="Inheritance_Changed" />

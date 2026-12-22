@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using RemoteDock.Core;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -12,6 +13,16 @@ internal sealed record SavedCredential(string UserName, string Password);
 internal static class CredentialStore
 {
     public static string ConnectionTarget(Guid id) => $"RemoteDock/Connection/{id:D}";
+    public static string ProfileTarget(ConnectionProfile profile) => profile.Kind == ConnectionKind.HyperV
+        ? $"RemoteDock/HyperVConsole/{profile.Id:D}/{profile.Host.Trim().ToLowerInvariant()}/{profile.Port}"
+        : ConnectionTarget(profile.Id);
+
+    public static string? GuestTarget(ConnectionProfile profile) =>
+        profile.Kind == ConnectionKind.HyperV && profile.VirtualMachineId is Guid id &&
+        !HyperVHost.IsLocal(profile.Host) && !string.IsNullOrWhiteSpace(profile.GuestHost)
+            ? $"RemoteDock/HyperVGuest/{profile.Id:D}/{profile.Host.Trim().ToLowerInvariant()}/{id:D}/{profile.GuestHost.Trim().ToLowerInvariant()}/{profile.GuestPort}"
+            : null;
+
     public static string GroupTarget(Guid id) => $"RemoteDock/Group/{id:D}";
 
     public static SavedCredential? Read(string target)

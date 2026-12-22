@@ -22,12 +22,28 @@ public partial class ConnectionEditor : Window
     private int _vmLoadVersion;
     private bool _closed;
     private bool _selectingVm;
+    private Guid? _guestVmId;
     private string _vmHost = "";
     private string? _autoName;
     private string _selectedVmName = "";
     public ConnectionProfile? Result { get; private set; }
     public ConnectionGroup? GroupResult { get; private set; }
-    public bool RememberPassword => RememberPasswordBox.IsChecked == true;
+    private readonly string? _savedConsoleAccount;
+    private readonly string? _savedGuestAccount;
+    private bool RemoteVm => IsConsole && !string.IsNullOrWhiteSpace(HostBox.Text) && !HyperVHost.IsLocal(HostBox.Text);
+    private bool Direct => RemoteVm && VmMode.SelectedIndex == 1;
+    internal bool RememberGuest => RemoteVm && RememberGuestLogin.IsChecked == true;
+    internal string GuestUser => GuestAccount.Text.Trim();
+    internal string TakeGuestPassword()
+    {
+        string password = GuestPassword.Password;
+        GuestPassword.Clear();
+        return password;
+    }
+
+    private bool IsConsole => _group is null && KindBox.SelectedIndex == (int)ConnectionKind.HyperV;
+    public bool RememberPassword => IsConsole ? RemoteVm && RememberConsoleLogin.IsChecked == true : RememberPasswordBox.IsChecked == true;
+    internal string ConsoleUser => ConsoleAccount.Text.Trim();
 
     public ConnectionEditor(ConnectionProfile? profile = null, ConnectionCatalog? catalog = null,
         Guid? defaultGroup = null, bool hasSavedPassword = false)
@@ -46,13 +62,35 @@ public partial class ConnectionEditor : Window
         _group = group;
         _hasSavedPassword = hasSavedPassword;
         InitializeComponent();
+        if (group is null && profile.Kind == ConnectionKind.HyperV && !HyperVHost.IsLocal(profile.Host))
+        {
+            if (CredentialStore.GuestTarget(profile) is string guestTarget)
+            {
+                _savedGuestAccount = CredentialStore.Read(guestTarget)?.UserName;
+                GuestAccount.Text = _savedGuestAccount ?? "";
+                RememberGuestLogin.IsChecked = _savedGuestAccount is not null;
+                if (_savedGuestAccount is not null)
+                    GuestHint.Text = "Leave the password blank to keep it. Uncheck to remove the saved VM sign-in.";
+            }
+            _savedConsoleAccount = CredentialStore.Read(CredentialStore.ProfileTarget(_catalog.Resolve(profile)))?.UserName;
+            ConsoleAccount.Text = _savedConsoleAccount ?? "";
+            RememberConsoleLogin.IsChecked = _savedConsoleAccount is not null;
+            if (_savedConsoleAccount is not null)
+                ConsoleHint.Text = "Leave the password blank to keep it. Uncheck to remove the saved sign-in.";
+        }
         NameBox.Text = profile.Name;
         KindBox.SelectedIndex = (int)profile.Kind;
         HostBox.Text = group is null ? profile.Host : "";
+        PortBox.TextChanged += (_, _) => ConsolePassword.Clear();
         PortBox.Text = profile.Port.ToString();
+        _guestVmId = profile.VirtualMachineId;
         VmIdBox.Text = profile.VirtualMachineId?.ToString() ?? "";
         EnhancedBox.IsChecked = profile.EnhancedSession;
-        HostAuthenticationPanel.Visibility = group is null && profile.Kind == ConnectionKind.HyperV ? Visibility.Visible : Visibility.Collapsed;
+        VmMode.SelectedIndex = HyperVHost.ForThisComputer(profile).DirectGuestRdp ? 1 : 0;
+        GuestHostBox.Text = profile.GuestHost;
+        GuestPortBox.Text = profile.GuestPort.ToString();
+        GuestHostBox.TextChanged += (_, _) => GuestPassword.Clear();
+        GuestPortBox.TextChanged += (_, _) => GuestPassword.Clear();
         AdministrativeBox.IsChecked = profile.AdministrativeSession;
         UserBox.Text = profile.UserName;
         DomainBox.Text = profile.Domain;
@@ -114,6 +152,7 @@ public partial class ConnectionEditor : Window
             VmBox.IsEnabled = true;
         }
         _loading = false;
+        UpdateVmFields();
         UpdateInheritedFields();
         Loaded += (_, _) => NameBox.Focus();
         Closed += (_, _) => { _closed = true; CancelVmLoad(); };
@@ -208,13 +247,32 @@ public partial class ConnectionEditor : Window
         HeightBox.Text = profile.DesktopHeight.ToString();
     }
 
+    private void VmMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading) UpdateVmFields();
+    }
+
+    private void UpdateVmFields()
+    {
+        HostAuthenticationPanel.Visibility = VmModePanel.Visibility = RemoteVm ? Visibility.Visible : Visibility.Collapsed;
+        GuestFields.Visibility = Direct ? Visibility.Visible : Visibility.Collapsed;
+        EnhancedBox.Visibility = ConsoleDescription.Visibility = Direct ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private int GuestPort()
+    {
+        if (!RemoteVm) return 3389;
+        if (int.TryParse(GuestPortBox.Text, out int port) && port is >= 1 and <= 65535) return port;
+        if (!Direct) return _original.GuestPort;
+        throw new ArgumentException("Enter a valid VM Remote Desktop port.");
+    }
+
     private void Kind_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (VmPanel is null || PortBox is null || _group is not null) return;
         bool hyperV = KindBox.SelectedIndex == 1;
         VmPanel.Visibility = hyperV ? Visibility.Visible : Visibility.Collapsed;
-        if (HostAuthenticationPanel is not null)
-            HostAuthenticationPanel.Visibility = hyperV ? Visibility.Visible : Visibility.Collapsed;
+        if (!_loading) UpdateVmFields();
         if (!_loading)
         {
             CancelVmLoad();
@@ -225,8 +283,9 @@ public partial class ConnectionEditor : Window
 
     public string TakePassword()
     {
-        string value = PasswordInput.Password;
-        PasswordInput.Clear();
+        var input = IsConsole ? ConsolePassword : PasswordInput;
+        string value = input.Password;
+        input.Clear();
         return value;
     }
 
@@ -242,6 +301,12 @@ public partial class ConnectionEditor : Window
     {
         if (_loading || string.Equals(_vmHost, HostBox.Text.Trim(), StringComparison.OrdinalIgnoreCase)) return;
         _vmHost = HostBox.Text.Trim();
+        UpdateVmFields();
+        ConsolePassword.Clear();
+        GuestPassword.Clear();
+        RememberConsoleLogin.IsChecked = RememberGuestLogin.IsChecked = false;
+        GuestHostBox.Clear();
+        VmMode.SelectedIndex = 0;
         CancelVmLoad();
         VmBox.ItemsSource = null;
         VmBox.IsEnabled = false;
@@ -266,7 +331,18 @@ public partial class ConnectionEditor : Window
 
     private void VmId_Changed(object sender, TextChangedEventArgs e)
     {
-        if (_loading || _selectingVm) return;
+        if (_loading) return;
+        Guid? selected = Guid.TryParse(VmIdBox.Text, out var next) ? next : null;
+        if (_guestVmId.HasValue && _guestVmId != selected)
+        {
+            GuestHostBox.Clear();
+            GuestPassword.Clear();
+            GuestAccount.Clear();
+            GuestHint.Text = "";
+            RememberGuestLogin.IsChecked = false;
+        }
+        _guestVmId = selected;
+        if (_selectingVm) return;
         _selectedVmName = "";
         if (NameBox.Text == _autoName) NameBox.Clear();
         _autoName = null;
@@ -294,8 +370,27 @@ public partial class ConnectionEditor : Window
         VmLoadStatus.Text = $"Loading VMs from {host}…";
         try
         {
-            var profile = _original with { Host = host, Kind = ConnectionKind.HyperV };
-            var machines = await (loader ?? HyperVVirtualMachines.LoadAsync)(profile, cancellation.Token);
+            if (!int.TryParse(PortBox.Text, out int port) || port is < 1 or > 65535)
+            {
+                VmLoadStatus.Text = "Enter a valid console port before loading VMs.";
+                return;
+            }
+            var profile = _original with { Host = host, Port = port, Kind = ConnectionKind.HyperV };
+            SavedCredential? login = null;
+            if (loader is null && RememberPassword && !HyperVHost.IsLocal(host))
+            {
+                login = ConsolePassword.Password.Length > 0
+                    ? new SavedCredential(ConsoleUser, ConsolePassword.Password)
+                    : CredentialStore.Read(CredentialStore.ProfileTarget(profile));
+                if (login is null || ConsoleUser.Length == 0 || login.UserName != ConsoleUser)
+                {
+                    VmLoadStatus.Text = "Enter the host account and password before loading VMs.";
+                    return;
+                }
+            }
+            var machines = loader is null
+                ? await HyperVVirtualMachines.LoadAsync(profile, login, cancellation.Token)
+                : await loader(profile, cancellation.Token);
             if (_closed || version != _vmLoadVersion) return;
             Guid.TryParse(VmIdBox.Text, out var savedId);
             VmBox.ItemsSource = machines;
@@ -347,6 +442,7 @@ public partial class ConnectionEditor : Window
             Name = NameBox.Text.Trim(), Host = HostBox.Text.Trim(), Port = port, Kind = ConnectionKind.HyperV,
             GroupId = SelectedGroup, Inherit = Inheritance & ~InheritedSettings.SignIn,
             VirtualMachineId = vmId, VirtualMachineName = _selectedVmName,
+            DirectGuestRdp = Direct, GuestHost = RemoteVm ? GuestHostBox.Text.Trim() : "", GuestPort = GuestPort(),
             EnhancedSession = EnhancedBox.IsChecked == true, AdministrativeSession = AdministrativeBox.IsChecked == true,
             UserName = "", Domain = "", DisplayMode = (DisplayMode)DisplayBox.SelectedIndex, Scale = scale,
             RemoteDpiScalePercent = dpi.Percent, DesktopWidth = width, DesktopHeight = height,
@@ -401,6 +497,7 @@ public partial class ConnectionEditor : Window
                     GroupId = SelectedGroup, Inherit = vmId is null ? Inheritance : Inheritance & ~InheritedSettings.SignIn,
                     Kind = (ConnectionKind)KindBox.SelectedIndex, VirtualMachineId = vmId,
                     VirtualMachineName = vmId is null ? "" : _selectedVmName,
+                    DirectGuestRdp = Direct, GuestHost = RemoteVm ? GuestHostBox.Text.Trim() : "", GuestPort = GuestPort(),
                     EnhancedSession = EnhancedBox.IsChecked == true,
                     AdministrativeSession = AdministrativeBox.IsChecked == true,
                     UserName = vmId is null ? UserBox.Text.Trim() : "", Domain = vmId is null ? DomainBox.Text.Trim() : "",
@@ -410,7 +507,25 @@ public partial class ConnectionEditor : Window
                     RedirectClipboard = ClipboardBox.IsChecked == true, RedirectWindowsKeys = KeysBox.IsChecked == true
                 };
                 result.Validate();
-                _catalog.Resolve(result).Validate();
+                var effective = _catalog.Resolve(result);
+                effective.Validate();
+                if (IsConsole && RememberPassword)
+                {
+                    if (ConsoleUser.Length == 0)
+                        throw new ArgumentException("Enter the Windows account used to access the Hyper-V host.");
+                    bool unchanged = _savedConsoleAccount == ConsoleUser &&
+                        CredentialStore.ProfileTarget(effective) == CredentialStore.ProfileTarget(_catalog.Resolve(_original));
+                    if (!unchanged && ConsolePassword.Password.Length == 0)
+                        throw new ArgumentException("Enter the host password to save this host sign-in.");
+                }
+                if (RememberGuest)
+                {
+                    bool unchanged = GuestUser == _savedGuestAccount &&
+                        CredentialStore.GuestTarget(result) == CredentialStore.GuestTarget(_original);
+                    if (GuestUser.Length == 0 || CredentialStore.GuestTarget(result) is null ||
+                        (!unchanged && GuestPassword.Password.Length == 0))
+                        throw new ArgumentException("Select Direct RDP and enter the VM address, account and password to save the VM sign-in.");
+                }
                 Result = result;
             }
             DialogResult = true;

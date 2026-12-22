@@ -1,6 +1,9 @@
 using System;
 using System.ComponentModel;
 using System.Drawing;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Windows;
@@ -65,19 +68,19 @@ public sealed class SessionView : UserControl, IDisposable
     public ConnectionProfile Profile { get; private set; }
     internal bool ConnectsToHost => _connectOnLoad && !_deferConnect;
     internal bool IsAwaitingConnection => _deferConnect;
-    internal bool IsDisconnected => (_initialized || _deferConnect) && !_disposed && !_reconnectQueued && (_client is null || _client.Connected == 0);
+    internal bool IsDisconnected => (_initialized || _deferConnect) && !_disposed && !_reconnectQueued && _guestWait is null && (_client is null || _client.Connected == 0);
     public string Status { get; private set; } = "Preparing session";
     public event EventHandler? StatusChanged;
     public event EventHandler? ConnectionEstablished;
     public event EventHandler? RemoteSessionEnded;
     internal event EventHandler? LeaveMultiMonitorRequested;
-    internal bool SupportsMultiMonitor => Profile.Kind == ConnectionKind.Rdp || Profile.EnhancedSession;
+    internal bool SupportsMultiMonitor => !Profile.UsesConsole || Profile.EnhancedSession;
     internal bool UsesMultiMonitor => _useMultiMonitor;
     internal Action<PixelSize, int> UpdateDisplaySettings { get; set; }
 
     public SessionView(ConnectionProfile profile, string password, bool connectOnLoad = true, bool deferConnect = false)
     {
-        Profile = profile;
+        Profile = HyperVHost.ForThisComputer(profile);
         UpdateDisplaySettings = (size, dpiScale) => _client!.UpdateSessionDisplaySettings(
             (uint)size.Width, (uint)size.Height, 0, 0, 0,
             (uint)dpiScale, (uint)DisplayPolicy.RemoteDeviceScale(dpiScale));
@@ -115,11 +118,50 @@ public sealed class SessionView : UserControl, IDisposable
         }), DispatcherPriority.ContextIdle);
     }
 
-    private void InitializeClient()
+    private CancellationTokenSource? _guestWait;
+
+    private async Task<bool> WaitForGuestAsync()
+    {
+        using var wait = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        _guestWait = wait;
+        try
+        {
+            ShowSessionStatus($"Waiting for Remote Desktop on {Profile.GuestHost}:{Profile.GuestPort}…");
+            while (!wait.IsCancellationRequested)
+            {
+                using var probe = new TcpClient();
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(wait.Token);
+                attempt.CancelAfter(TimeSpan.FromSeconds(3));
+                try
+                {
+                    await probe.ConnectAsync(Profile.GuestHost, Profile.GuestPort, attempt.Token);
+                    if (!wait.IsCancellationRequested) return true;
+                }
+                catch (SocketException) { }
+                catch (OperationCanceledException) { }
+                await Task.Delay(TimeSpan.FromSeconds(2), wait.Token);
+            }
+        }
+        catch (OperationCanceledException) when (wait.IsCancellationRequested) { }
+        finally
+        {
+            if (_guestWait == wait)
+            {
+                _guestWait = null;
+                if (wait.IsCancellationRequested && !_disposed)
+                    ShowSessionStatus("Guest RDP timed out. Check the VM address and Remote Desktop settings, or switch to the Hyper-V console.");
+            }
+        }
+        return false;
+    }
+
+    private async void InitializeClient()
     {
         try
         {
             Profile.Validate();
+            if (_connectOnLoad && Profile.DirectGuestRdp && _restartDeadline is null &&
+                !await WaitForGuestAsync()) return;
             _clientUsesMultiMonitor = _useMultiMonitor && SupportsMultiMonitor;
             // Keep the ActiveX window in-place active while connecting. OLE hiding can
             // deactivate the control and its connection UI; cover it with the native label instead.
@@ -186,14 +228,28 @@ public sealed class SessionView : UserControl, IDisposable
             }
             _lastRequestedSize = _desktop;
             _lastRequestedDpiScale = DisplayPolicy.RemoteDesktopScale(Profile, _panel.DeviceDpi);
-            _client.Server = Profile.Host;
-            _client.UserName = Profile.UsesWindowsHostAuthentication ? "" : Profile.UserName;
-            _client.Domain = Profile.UsesWindowsHostAuthentication ? "" : Profile.Domain;
+            _client.Server = Profile.DesktopHost;
+            // A missing guest credential must never fall back to the host login.
+            SavedCredential? login = null;
+            if (Profile.Kind == ConnectionKind.HyperV && !HyperVHost.IsLocal(Profile.Host))
+            {
+                string? target = Profile.DirectGuestRdp ? CredentialStore.GuestTarget(Profile) : CredentialStore.ProfileTarget(Profile);
+                if (target is not null) login = CredentialStore.Read(target);
+            }
+            string user = Profile.Kind == ConnectionKind.HyperV ? login?.UserName ?? "" : Profile.UserName;
+            string domain = Profile.Kind == ConnectionKind.HyperV ? "" : Profile.Domain;
+            if (login is not null && user.IndexOf('\\') is int split && split > 0)
+            {
+                domain = user[..split];
+                user = user[(split + 1)..];
+            }
+            _client.UserName = user;
+            _client.Domain = domain;
             _client.DesktopWidth = _desktop.Width;
             _client.DesktopHeight = _desktop.Height;
             TraceDisplay("Initial resolution configured");
             _client.ColorDepth = 32;
-            _client.AdvancedSettings2.RDPPort = Profile.Port;
+            _client.AdvancedSettings2.RDPPort = Profile.DesktopPort;
             _client.AdvancedSettings2.SmartSizing = !_clientUsesMultiMonitor && Profile.DisplayMode == DisplayMode.ScaledFit;
             var extended = (MSTSCLib.IMsRdpExtendedSettings)_client.GetOcx()!;
             if (_clientUsesMultiMonitor)
@@ -226,14 +282,16 @@ public sealed class SessionView : UserControl, IDisposable
             _client.AdvancedSettings3.MaxReconnectAttempts = 5;
             _client.SecuredSettings2.KeyboardHookMode = Profile.RedirectWindowsKeys ? 1 : 0;
             _client.SecuredSettings2.AudioRedirectionMode = 2;
-            if (!Profile.UsesWindowsHostAuthentication && _password.Length > 0)
+            if (login is not null)
+                _client.AdvancedSettings2.ClearTextPassword = login.Password;
+            else if (!Profile.UsesWindowsHostAuthentication && _password.Length > 0)
             {
                 var secret = Marshal.SecureStringToBSTR(_password);
                 try { _client.AdvancedSettings2.ClearTextPassword = Marshal.PtrToStringBSTR(secret); }
                 finally { Marshal.ZeroFreeBSTR(secret); }
             }
 
-            if (Profile.Kind == ConnectionKind.HyperV)
+            if (Profile.UsesConsole)
             {
                 object disableDelegation = true;
                 extended.set_Property("DisableCredentialsDelegation", ref disableDelegation);
@@ -246,9 +304,9 @@ public sealed class SessionView : UserControl, IDisposable
             LayoutClient();
             if (_connectOnLoad)
             {
-                ShowSessionStatus(Profile.Kind == ConnectionKind.HyperV
+                ShowSessionStatus(Profile.UsesConsole
                     ? $"Opening Hyper-V console on port {Profile.Port}…"
-                    : $"Connecting to {Profile.Host}:{Profile.Port}…");
+                    : $"Connecting to {Profile.DesktopHost}:{Profile.DesktopPort}…");
                 _client.Connect();
             }
             else
@@ -290,6 +348,7 @@ public sealed class SessionView : UserControl, IDisposable
     private void ReconnectCore(ConnectionProfile settings, string? savedPassword = null)
     {
         if (_disposed || _reconnectQueued) return;
+        settings = HyperVHost.ForThisComputer(settings);
         settings.Validate();
         if (savedPassword is not null) RememberPassword(savedPassword);
         else if (settings.UserName != Profile.UserName || settings.Domain != Profile.Domain) RememberPassword("");
@@ -312,6 +371,9 @@ public sealed class SessionView : UserControl, IDisposable
 
     private void DisposeClient()
     {
+        var wait = _guestWait;
+        _guestWait = null;
+        wait?.Cancel();
         var client = _client;
         _client = null;
         if (client is null) return;
@@ -355,7 +417,7 @@ public sealed class SessionView : UserControl, IDisposable
             DisplayMode.ActualSize => "Actual Size",
             _ => "Match Panel"
         };
-        string console = Profile.Kind == ConnectionKind.HyperV && !Profile.EnhancedSession
+        string console = Profile.UsesConsole && !Profile.EnhancedSession
             ? " · Basic console: guest controls resolution" : "";
         return $"Connected · {_desktop.Width} × {_desktop.Height} · {mode}{console}";
     }
@@ -580,7 +642,7 @@ public sealed class SessionView : UserControl, IDisposable
             _client.FullScreen = true;
         // A transport can connect while the guest is still rebooting, then drop
         // again before login. Keep recovery armed until the session is usable.
-        if (_loggedIn || Profile.Kind == ConnectionKind.HyperV && !Profile.EnhancedSession)
+        if (_loggedIn || Profile.UsesConsole && !Profile.EnhancedSession)
             StopRestartReconnect();
         // Reveal on transport connection, before login, so basic Hyper-V boot/login screens remain usable.
         _remoteDisplayReady = true;
@@ -663,7 +725,7 @@ public sealed class SessionView : UserControl, IDisposable
             }), DispatcherPriority.Background);
             return;
         }
-        if (Profile.Kind == ConnectionKind.HyperV && !HyperVHost.IsLocal(Profile.Host) &&
+        if (Profile.UsesConsole && !HyperVHost.IsLocal(Profile.Host) &&
             disconnectReason > 2 && !_preserveOperationResult)
         {
             status += $"\nCheck console access on {Profile.Host} (TCP port {Profile.Port}). VM controls use separate Hyper-V management access.";
